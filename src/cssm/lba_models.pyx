@@ -43,6 +43,7 @@ def lba_vanilla(np.ndarray[float, ndim = 2] v,
         int n_samples = 2000,
         int n_trials = 1,
         float max_t = 20,
+        random_state = None,
         **kwargs
         ):
     """
@@ -70,6 +71,9 @@ def lba_vanilla(np.ndarray[float, ndim = 2] v,
         Number of trials to simulate (default is 1).
     max_t : float, optional
         Maximum time to simulate (default is 20).
+    random_state : int or None, optional
+        Seed for the random number generator (default is None, which seeds from
+        OS entropy).
     **kwargs : dict
         Additional keyword arguments.
 
@@ -97,13 +101,14 @@ def lba_vanilla(np.ndarray[float, ndim = 2] v,
     cdef int[:, :, :] choices_view = choices
 
     cdef Py_ssize_t n, k, i
+    rng = np.random.default_rng(random_state)
 
     for k in range(n_trials):
 
         for n in range(n_samples):
-            zs = np.random.uniform(0, z_view[k], nact)
+            zs = rng.uniform(0, z_view[k], nact)
 
-            vs = np.abs(np.random.normal(v_view[k], sd_view[k])) # np.abs() to avoid negative vs
+            vs = np.abs(rng.normal(v_view[k], sd_view[k])) # np.abs() to avoid negative vs
 
             x_t = ([a_view[k]]*nact - zs)/vs
 
@@ -152,6 +157,7 @@ def lba_angle(np.ndarray[float, ndim = 2] v,
         int n_samples = 2000,
         int n_trials = 1,
         float max_t = 20,
+        random_state = None,
         **kwargs
         ):
     """
@@ -181,6 +187,9 @@ def lba_angle(np.ndarray[float, ndim = 2] v,
         Number of trials to simulate (default is 1).
     max_t : float, optional
         Maximum time to simulate (default is 20).
+    random_state : int or None, optional
+        Seed for the random number generator (default is None, which seeds from
+        OS entropy).
 
     Returns:
     --------
@@ -208,12 +217,13 @@ def lba_angle(np.ndarray[float, ndim = 2] v,
     cdef int[:, :, :] choices_view = choices
 
     cdef Py_ssize_t n, k, i
+    rng = np.random.default_rng(random_state)
 
     for k in range(n_trials):
         for n in range(n_samples):
-            zs = np.random.uniform(0, z_view[k], nact)
+            zs = rng.uniform(0, z_view[k], nact)
 
-            vs = np.abs(np.random.normal(v_view[k], sd_view[k])) # np.abs() to avoid negative vs
+            vs = np.abs(rng.normal(v_view[k], sd_view[k])) # np.abs() to avoid negative vs
             x_t = ([a_view[k]]*nact - zs)/(vs + np.tan(theta_view[k, 0]))
 
             choices_view[n, k, 0] = np.argmin(x_t) # store choices for sample n
@@ -262,6 +272,7 @@ def rlwm_lba_pw_v1(np.ndarray[float, ndim = 2] vRL,
         int n_samples = 2000,
         int n_trials = 1,
         float max_t = 20,
+        random_state = None,
         **kwargs
         ):
     """
@@ -297,6 +308,9 @@ def rlwm_lba_pw_v1(np.ndarray[float, ndim = 2] vRL,
             Number of simulated trials (default: 1).
         max_t (float, optional):
             Maximum time for simulation (default: 20).
+        random_state (int or None, optional):
+            Seed for the random number generator (default: None, which seeds from
+            OS entropy).
         **kwargs: Additional keyword arguments (unused).
 
     Returns:
@@ -330,14 +344,15 @@ def rlwm_lba_pw_v1(np.ndarray[float, ndim = 2] vRL,
     cdef int[:, :, :] choices_view = choices
 
     cdef Py_ssize_t n, k, i
+    rng = np.random.default_rng(random_state)
 
     for k in range(n_trials):
 
         for n in range(n_samples):
-            zs = np.random.uniform(0, z_view[k], nact).astype(DTYPE)
+            zs = rng.uniform(0, z_view[k], nact).astype(DTYPE)
 
-            vs_RL = np.abs(np.random.normal(v_RL_view[k], sd_view[k])) # np.abs() to avoid negative vs
-            vs_WM = np.abs(np.random.normal(v_WM_view[k], sd_view[k])) # np.abs() to avoid negative vs
+            vs_RL = np.abs(rng.normal(v_RL_view[k], sd_view[k])) # np.abs() to avoid negative vs
+            vs_WM = np.abs(rng.normal(v_WM_view[k], sd_view[k])) # np.abs() to avoid negative vs
 
             x_t_RL = ([a_view[k]]*nact - zs)/vs_RL
             # x_t_WM = ([a_view[k]]*nact - zs)/vs_WM
@@ -392,6 +407,7 @@ def rlwm_lba_race(np.ndarray[float, ndim = 2] vRL, # RL drift parameters (np.arr
         int n_samples = 2000,
         int n_trials = 1,
         float max_t = 20,
+        random_state = None,
         **kwargs
         ):
     """
@@ -421,6 +437,9 @@ def rlwm_lba_race(np.ndarray[float, ndim = 2] vRL, # RL drift parameters (np.arr
         Number of trials to simulate (default is 1).
     max_t : float, optional
         Maximum time to simulate (default is 20).
+    random_state : int or None, optional
+        Seed for the random number generator (default is None, which seeds from
+        OS entropy).
 
     Returns:
     --------
@@ -453,14 +472,15 @@ def rlwm_lba_race(np.ndarray[float, ndim = 2] vRL, # RL drift parameters (np.arr
     cdef int[:, :, :] choices_view = choices
 
     cdef Py_ssize_t n, k, i
+    rng = np.random.default_rng(random_state)
 
     for k in range(n_trials):
 
         for n in range(n_samples):
-            zs = np.random.uniform(0, z_view[k], nact).astype(DTYPE)
+            zs = rng.uniform(0, z_view[k], nact).astype(DTYPE)
 
-            vs_RL = np.abs(np.random.normal(v_RL_view[k], sd_view[k])) # np.abs() to avoid negative vs
-            vs_WM = np.abs(np.random.normal(v_WM_view[k], sd_view[k])) # np.abs() to avoid negative vs
+            vs_RL = np.abs(rng.normal(v_RL_view[k], sd_view[k])) # np.abs() to avoid negative vs
+            vs_WM = np.abs(rng.normal(v_WM_view[k], sd_view[k])) # np.abs() to avoid negative vs
 
             x_t_RL = ([a_view[k]]*nact - zs)/vs_RL
             x_t_WM = ([a_view[k]]*nact - zs)/vs_WM
