@@ -1,6 +1,7 @@
 """Tests for ssms.hssm_support module."""
 
 import random
+import uuid
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -10,6 +11,7 @@ from ssms.basic_simulators.simulator import (
     _RNG_SEED_C_LONG_MAX,
     _validate_random_state_for_c_rng,
 )
+from ssms.config import ModelConfigBuilder, model_config, register_model_config
 from ssms.hssm_support import (
     _broadcast_extra_fields,
     _build_decorated_simulator,
@@ -312,6 +314,38 @@ class TestDecorateAtomicSimulator:
         assert mock_simulator.model_name == "test_model"
 
 
+@pytest.mark.parametrize("n_replicas", [1, 2, 3])
+def test_rng_fn_keeps_named_ddm_replicas_with_their_trial(n_replicas):
+    # With noise and RT smoothing off, each trial repeats its own (RT, choice).
+    theta = np.array([[-2.0, 1.0, 0.5, 0.2], [2.0, 1.0, 0.5, 0.7]])
+    sim = get_simulator_fun_internal("ddm")
+    opts = {"no_noise": True, "smooth_unif": False}
+    one = sim(theta=theta, n_replicas=1, random_state=42, **opts)
+    np.testing.assert_array_equal(one[:, 1], [-1, 1])
+
+    expected = one
+    if n_replicas > 1:
+        expected = np.repeat(one[:, None, :], n_replicas, axis=1)
+        # Direct ssms-adapter callers still see the historical replica-first result.
+        direct = sim(theta=theta, n_replicas=n_replicas, random_state=42, **opts)
+        np.testing.assert_array_equal(direct, expected.swapaxes(0, 1))
+    actual = rng_fn(
+        list(theta.T), 2 * n_replicas, np.random.default_rng(42), sim, 2, **opts
+    )
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_rng_fn_leaves_custom_trial_major_simulator_alone():
+    expected = np.arange(12).reshape(2, 3, 2)
+
+    @decorate_atomic_simulator("custom")
+    def simulate(theta, n_replicas, random_state):
+        return expected
+
+    actual = rng_fn([np.array([1, 2])], 6, np.random.default_rng(42), simulate, 2)
+    np.testing.assert_array_equal(actual, expected)
+
+
 class TestSsmsSimWrapper:
     """Tests for hssm_sim_wrapper function."""
 
@@ -355,6 +389,47 @@ class TestSsmsSimWrapper:
         expected = np.array([1.5, 1])
         np.testing.assert_array_equal(result, expected)
 
+    def test_native_categorical_results_preserve_legacy_omissions(self):
+        def simulator_fun(**kwargs):
+            return {
+                "observations": np.array([[[np.nan, np.nan]]]),
+                "metadata": {"possible_choices": [-1, 1]},
+                "rts": np.array([[[-999.0]]]),
+                "choices": np.array([[[-1]]]),
+            }
+
+        result = hssm_sim_wrapper(simulator_fun, [1], "ddm", 1, 42)
+        np.testing.assert_array_equal(result, [-999.0, -1])
+
+    def test_empty_choices_do_not_identify_a_circular_response(self):
+        def simulator_fun(**kwargs):
+            return {
+                "observations": np.array([[[np.nan, np.nan]]]),
+                "metadata": {
+                    "possible_choices": [],
+                    "observation_schema_version": 1,
+                    "observation_schema": (
+                        {
+                            "name": "rt",
+                            "kind": "continuous",
+                            "lower": 0,
+                            "lower_inclusive": False,
+                        },
+                        {
+                            "name": "response",
+                            "kind": "continuous",
+                            "lower": 0,
+                            "upper": 1,
+                        },
+                    ),
+                },
+                "rts": np.array([[[-999.0]]]),
+                "choices": np.array([[[-999.0]]]),
+            }
+
+        result = hssm_sim_wrapper(simulator_fun, [1], "confidence", 1, 42)
+        np.testing.assert_array_equal(result, [-999.0, -999.0])
+
 
 class TestBuildDecoratedSimulator:
     """Tests for _build_decorated_simulator function."""
@@ -389,38 +464,37 @@ class TestGetSimulatorFunInternal:
         result = get_simulator_fun_internal(mock_simulator)
         assert result is mock_simulator
 
-    @patch("ssms.hssm_support.ssms_model_config")
-    @patch("ssms.hssm_support._build_decorated_simulator")
-    def test_get_simulator_fun_internal_string_known_model(
-        self, mock_build, mock_config
-    ):
-        """Test get_simulator_fun_internal with known model string."""
-        mock_config.__contains__ = Mock(return_value=True)
-        mock_config.get = Mock(return_value={"choices": [0, 1]})
-        mock_build.return_value = Mock()
+    @pytest.mark.parametrize(
+        ("model", "choices"),
+        [("ddm", [-1, 1]), ("ddm_deadline", [-1, 1]), ("race_no_bias_4", [0, 1, 2, 3])],
+    )
+    def test_known_model_takes_choices_from_its_config(self, model, choices, caplog):
+        result = get_simulator_fun_internal(model)
 
-        result = get_simulator_fun_internal("ddm")
+        assert result.model_name == model
+        assert result.choices == choices
+        assert "not supported" not in caplog.text
 
-        mock_build.assert_called_once_with(model_name="ddm", choices=[0, 1])
-        assert result == mock_build.return_value
+    def test_model_registered_after_import_is_supported(self, caplog):
+        """Models added with register_model_config are found (#427)."""
+        name = f"ddm_copy_{uuid.uuid4().hex}"
+        register_model_config(name, ModelConfigBuilder.from_model("ddm", name=name))
+        assert name not in model_config  # the import-time snapshot misses it
 
-    @patch("ssms.hssm_support.ssms_model_config")
-    @patch("ssms.hssm_support._build_decorated_simulator")
-    @patch("ssms.hssm_support._logger")
-    def test_get_simulator_fun_internal_string_unknown_model(
-        self, mock_logger, mock_build, mock_config
-    ):
-        """Test get_simulator_fun_internal with unknown model string."""
-        mock_config.__contains__ = Mock(return_value=False)
-        mock_config.get = Mock(return_value={"choices": [0, 1, 2]})
-        mock_build.return_value = Mock()
+        result = get_simulator_fun_internal(name)
 
-        get_simulator_fun_internal("unknown_model")
-
-        mock_logger.warning.assert_called_once()
-        mock_build.assert_called_once_with(
-            model_name="unknown_model", choices=[0, 1, 2]
+        assert result.choices == [-1, 1]  # not the [0, 1, 2] fallback
+        assert "not supported" not in caplog.text
+        sims = result(
+            theta=np.array([[0.5, 1.5, 0.5, 0.3]]), random_state=1, n_replicas=1
         )
+        assert set(np.unique(sims[..., 1])) <= {-1.0, 1.0}
+
+    def test_unknown_model_warns_and_falls_back(self, caplog):
+        result = get_simulator_fun_internal("unknown_model")
+
+        assert result.choices == [0, 1, 2]
+        assert "'unknown_model', which is currently not supported" in caplog.text
 
     def test_get_simulator_fun_internal_invalid_type(self):
         """Test get_simulator_fun_internal with invalid type."""

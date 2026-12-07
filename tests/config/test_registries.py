@@ -29,6 +29,7 @@ from ssms.config import (
     get_boundary_registry,
     get_drift_registry,
     get_model_registry,
+    model_config,
     register_boundary,
     register_drift,
     register_model_config,
@@ -114,7 +115,11 @@ class TestBoundaryRegistry:
         )
 
         # Use with ModelConfigBuilder
-        config = ModelConfigBuilder.from_model("ddm")
+        config = ModelConfigBuilder.from_model(
+            "ddm",
+            params=["v", "a", "z", "t", "slope"],
+            param_bounds=[[-3.0, 0.3, 0.1, 0.0, 0.0], [3.0, 2.5, 0.9, 2.0, 0.5]],
+        )
         config = ModelConfigBuilder.add_boundary(config, "test_linear_decay")
 
         assert config["boundary_name"] == "test_linear_decay"
@@ -135,6 +140,17 @@ class TestDriftRegistry:
         assert "constant" in drifts
         assert "gamma_drift" in drifts
         assert len(drifts) >= 9
+
+    def test_builtin_models_list_their_drift_params(self):
+        """A drift parameter missing from a model's params is never read from theta.
+
+        The drift function then runs on its own default for it, silently.
+        """
+        registry = get_drift_registry()
+        for name, config in model_config.items():
+            if "drift_name" in config:
+                drift_params = registry.get(config["drift_name"])["params"]
+                assert set(drift_params) <= set(config["params"]), name
 
     def test_register_custom_drift(self):
         """Test registering a custom drift function."""
@@ -188,7 +204,11 @@ class TestDriftRegistry:
         register_drift(name="test_exp_drift", function=exp_drift, params=["rate"])
 
         # Use with ModelConfigBuilder
-        config = ModelConfigBuilder.from_model("ddm")
+        config = ModelConfigBuilder.from_model(
+            "ddm",
+            params=["v", "a", "z", "t", "rate"],
+            param_bounds=[[-3.0, 0.3, 0.1, 0.0, 0.0], [3.0, 2.5, 0.9, 2.0, 1.0]],
+        )
         config = ModelConfigBuilder.add_drift(config, "test_exp_drift")
 
         assert config["drift_name"] == "test_exp_drift"
@@ -540,7 +560,7 @@ class TestRegistryParamsNotAliased:
         registry = get_boundary_registry()
         before = list(registry.get("angle")["params"])
         cfg = ModelConfigBuilder.add_boundary(
-            ModelConfigBuilder.from_model("ddm"), "angle"
+            ModelConfigBuilder.from_model("angle"), "angle"
         )
         cfg["boundary_params"].append("x")
         assert registry.get("angle")["params"] == before
@@ -550,7 +570,7 @@ class TestRegistryParamsNotAliased:
         registry = get_drift_registry()
         before = list(registry.get("gamma_drift")["params"])
         cfg = ModelConfigBuilder.add_drift(
-            ModelConfigBuilder.from_model("ddm"), "gamma_drift"
+            ModelConfigBuilder.from_model("gamma_drift"), "gamma_drift"
         )
         cfg["drift_params"].append("x")
         assert registry.get("gamma_drift")["params"] == before
@@ -566,10 +586,10 @@ class TestRegistryParamsNotAliased:
 
     def test_simulator_drift_does_not_alias_registry(self):
         """Editing Simulator._config drift_params leaves the registry intact."""
-        # ddm_sdv has no drift_params key, so the registry lookup path runs.
+        # ddm has no drift_params key, so the registry lookup path runs.
         registry = get_drift_registry()
         before = list(registry.get("gamma_drift")["params"])
-        sim = Simulator(model="ddm_sdv", drift="gamma_drift")
+        sim = Simulator(model="ddm", drift="gamma_drift")
         sim._config["drift_params"].append("x")
         assert registry.get("gamma_drift")["params"] == before
 
@@ -578,7 +598,7 @@ class TestRegistryParamsNotAliased:
         # Appending a real simulator kwarg ("t") used to surface as
         # TypeError: got multiple values for keyword argument 't'.
         cfg = ModelConfigBuilder.add_boundary(
-            ModelConfigBuilder.from_model("ddm"), "angle"
+            ModelConfigBuilder.from_model("angle"), "angle"
         )
         cfg["boundary_params"].append("t")
         out = simulator(model="angle", theta=[1.0, 1.0, 0.5, 0.3, 0.2], n_samples=10)

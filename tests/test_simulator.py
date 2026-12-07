@@ -160,6 +160,40 @@ def test_simulator_runs_parallel(model):
     assert "metadata" in out
 
 
+@pytest.mark.parametrize(
+    "model",
+    [
+        "ddm",  # ddm_models.pyx
+        "levy",  # levy_models.pyx
+        "ornstein",  # ornstein_models.pyx
+        "ddm_par2",  # parallel_models.pyx
+        "ddm_seq2",  # sequential_models.pyx
+        "race_3",  # race_models.pyx — race_model
+        "lca_3",  # race_models.pyx — lca
+        "poisson_race",  # poisson_race_models.pyx
+    ],
+)
+def test_simulator_minimal_return_option(model):
+    """return_option='minimal' trims the metadata and changes nothing else (#433).
+
+    It raised ``KeyError: 'max_t'``, and the race and LCA simulators reported
+    ``possible_choices=[-1, 1]`` whatever the number of accumulators.
+    """
+    cfg = model_config[model]
+    theta = dict(zip(cfg["params"], cfg["default_params"]))
+    kwargs = {"theta": theta, "model": model, "n_samples": 50, "random_state": 1}
+
+    full = simulator(**kwargs)
+    minimal = simulator(**kwargs, return_option="minimal")
+
+    assert minimal.keys() == full.keys()
+    for key in full.keys() - {"metadata"}:
+        np.testing.assert_array_equal(minimal[key], full[key], err_msg=key)
+    assert set(minimal["metadata"]) < set(full["metadata"])
+    for key, value in minimal["metadata"].items():
+        np.testing.assert_array_equal(value, full["metadata"][key], err_msg=key)
+
+
 def test_simulator_sigma_noise_conflict_raises():
     """ValueError when 's' is in theta and sigma_noise is also explicitly passed."""
     with pytest.raises(ValueError, match="sigma_noise parameter should be None"):
@@ -169,6 +203,32 @@ def test_simulator_sigma_noise_conflict_raises():
             sigma_noise=0.5,
             n_samples=5,
         )
+
+
+@pytest.mark.parametrize(
+    "simulate",
+    [
+        lambda theta: simulator(theta=theta, model="ddm", n_samples=5),
+        lambda theta: Simulator("ddm").simulate(theta=theta, n_samples=5),
+    ],
+    ids=["simulator", "Simulator"],
+)
+def test_unknown_theta_key_raises(simulate):
+    """A misspelled parameter raises instead of silently falling back to a default."""
+    theta = {"v": 0.0, "a": 1.0, "z": 0.5, "t": 0.3, "vv": 1.0}
+    with pytest.raises(ValueError, match=r"\['vv'\] that are not parameters"):
+        simulate(theta)
+
+
+def test_custom_boundary_params_are_known_theta_keys():
+    """Parameters declared for a custom boundary are not reported as unknown."""
+
+    def decaying(t, a, decay):
+        return a * np.exp(-decay * t)
+
+    sim = Simulator("ddm", boundary=decaying, boundary_params=["a", "decay"])
+    theta = {"v": 0.0, "a": 1.0, "z": 0.5, "t": 0.3, "decay": 0.1}
+    assert sim.simulate(theta=theta, n_samples=5)["rts"].shape == (5, 1)
 
 
 def test_simulator_no_noise_flag():
