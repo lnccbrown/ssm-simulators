@@ -118,19 +118,20 @@ class TestDeclaredEdge:
         assert _valid_rts(model, theta).min() < theta["t"]
 
     @pytest.mark.parametrize("model", DECLARING_MODELS)
-    def test_corner_rts_fall_below_half_the_declared_shift(self, model):
+    def test_corner_rts_reach_the_declared_edge(self, model):
         """The declared scale is tight, not merely a safe lower bound.
 
-        At the a-lower corner the fastest RTs land within a few hundredths of
-        t - st, so they fall below t - scale * param / 2 only if the scale is
-        right: a scale twice too large passes the lower-bound check but puts
-        this bar at t - st, which the simulator never crosses.
+        At the a-lower corner the fastest RTs land within 0.05-0.09 * st of the
+        true edge t - st, so they come within 0.2 * param of the declared edge
+        only if the scale is at most ~20% too large (too small fails the
+        lower-bound check).
         """
         cfg = model_config[model]
         shift = cfg["ndt_edge_shift"]
         theta = _theta_in_box(cfg, **A_LOWER_CORNER)
-        half_shift = 0.5 * shift["scale"] * theta[shift["param"]]
-        assert _valid_rts(model, theta).min() < theta["t"] - half_shift
+        width = theta[shift["param"]]
+        edge = theta["t"] - shift["scale"] * width
+        assert _valid_rts(model, theta).min() - edge < 0.2 * width
 
 
 class TestUndeclaredSupportStartsAtT:
