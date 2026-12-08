@@ -15,7 +15,10 @@ import pytest
 from ssms.basic_simulators.simulator import OMISSION_SENTINEL, simulator
 from ssms.config import KDE_NO_DISPLACE_T, ModelConfigBuilder, model_config
 from ssms.config._modelconfig import _validate_configs, get_model_config
-from ssms.config._modelconfig.validation import get_invalid_ndt_edge_shift_configs
+from ssms.config._modelconfig.validation import (
+    get_invalid_ndt_edge_shift_configs,
+    get_ndt_edge_shift_errors,
+)
 
 N_SAMPLES = 3000
 RANDOM_STATE = 7
@@ -295,6 +298,16 @@ class TestBuilderPlumbing:
                 ["v", "a", "z", "t", "st"],
                 id="string-scale",
             ),
+            pytest.param(
+                {"param": "st", "scale": 0.0},
+                ["v", "a", "z", "t", "st"],
+                id="zero-scale",
+            ),
+            pytest.param(
+                {"param": "t", "scale": 1.0},
+                ["v", "a", "z", "t", "st"],
+                id="param-is-t",
+            ),
         ],
     )
     def test_validate_config_rejects_malformed_declaration(
@@ -316,6 +329,29 @@ class TestBuilderPlumbing:
 
         assert is_valid is False
         assert any("ndt_edge_shift" in err for err in errors)
+
+    @pytest.mark.parametrize(
+        "ndt_edge_shift, params, expected",
+        [
+            pytest.param(
+                {"param": "st", "scale": 1.0},
+                ("v", "a", "z", "t", "st"),
+                "ndt_edge_shift requires params to be a list, got tuple",
+                id="params-not-a-list",
+            ),
+            pytest.param(
+                {"param": "t", "scale": 1.0},
+                ["v", "a", "z", "t", "st"],
+                "ndt_edge_shift param must not be 't' itself",
+                id="param-is-t",
+            ),
+        ],
+    )
+    def test_single_specific_error(self, ndt_edge_shift, params, expected):
+        """These shapes yield one precise message, not misleading membership errors."""
+        config = {"params": params, "ndt_edge_shift": ndt_edge_shift}
+
+        assert get_ndt_edge_shift_errors(config) == [expected]
 
 
 class TestImportTimeValidator:
