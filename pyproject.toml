@@ -258,3 +258,9 @@ generate = "ssms.cli.generate:app"
 [tool.setuptools.package-data]
 "ssms.cli" = ["config_network_training_lan.yaml"]
 "cssm" = ["*.so", "*.pyd", "*.pyx", "*.pxd", "*.pxi", "*.h"]
+
+# cythonize lists the generated .cpp files as the extensions' sources, so
+# setuptools would otherwise ship them in the wheel (20 MB uncompressed) next
+# to the compiled modules built from them.
+[tool.setuptools.exclude-package-data]
+"cssm" = ["*.cpp"]

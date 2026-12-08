@@ -34,6 +34,9 @@ jobs:
           CIBW_ARCHS_WINDOWS: auto64
           CIBW_BUILD_FRONTEND: build
           CIBW_BUILD_VERBOSITY: 3
+          # Python's LDSHARED carries -g, and with -flto the link step emits
+          # the debug info, so strip it there (cuts the .so files ~25 MB -> ~6 MB).
+          CIBW_ENVIRONMENT_LINUX: LDFLAGS="-Wl,--strip-debug"
 
       - uses: actions/upload-artifact@v7
         with:
