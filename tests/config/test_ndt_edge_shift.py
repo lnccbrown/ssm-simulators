@@ -145,6 +145,52 @@ class TestUndeclaredSupportStartsAtT:
         assert _valid_rts(model, theta).min() >= theta["t"] - TOL
 
 
+def _goes_below_t(model):
+    """Probe ``model`` at the a-lower corner; True if any RT falls below t.
+
+    The corner (t and a at their lower bounds, st at its upper bound) gives
+    fast decisions and the widest uniform shift, so a t + U(-st, st) model
+    shows RTs below t here even when its mid-box RTs never do.
+    """
+    cfg = model_config[model]
+    theta = _theta_in_box(cfg, **A_LOWER_CORNER)
+    return bool(_valid_rts(model, theta).min() < theta["t"] - TOL)
+
+
+UNDECLARED_T_MODELS = sorted(
+    name
+    for name, cfg in get_model_config().items()
+    if "t" in cfg["params"] and "ndt_edge_shift" not in cfg
+)
+
+
+class TestRegistryWideSupportEdge:
+    """Every registered model with t either starts at t or declares its edge."""
+
+    @pytest.mark.parametrize("model", UNDECLARED_T_MODELS)
+    def test_undeclared_model_rts_start_at_t(self, model):
+        """No undeclared model goes below t, except kernels with no lower edge."""
+        if model_config[model]["name"] in KDE_NO_DISPLACE_T:
+            pytest.skip("kernel has no lower edge; exempt via KDE_NO_DISPLACE_T")
+        assert not _goes_below_t(model)
+
+    @pytest.mark.parametrize("model", DECLARING_MODELS)
+    def test_probe_flags_declaring_models(self, model):
+        """The probe is not vacuous: run as if undeclared, every declarer fails it."""
+        assert _goes_below_t(model)
+
+    def test_st_implies_declaration_or_exemption(self):
+        """A config with st declares its edge or is listed in KDE_NO_DISPLACE_T."""
+        offenders = [
+            name
+            for name, cfg in get_model_config().items()
+            if "st" in cfg["params"]
+            and "ndt_edge_shift" not in cfg
+            and cfg["name"] not in KDE_NO_DISPLACE_T
+        ]
+        assert offenders == []
+
+
 class TestKdeConsistency:
     """The KDE label estimator must not displace t for any declaring model."""
 
