@@ -15,7 +15,10 @@ import pytest
 from ssms.basic_simulators.simulator import OMISSION_SENTINEL, simulator
 from ssms.config import KDE_NO_DISPLACE_T, ModelConfigBuilder, model_config
 from ssms.config._modelconfig import _validate_configs, get_model_config
-from ssms.config._modelconfig.validation import get_invalid_ndt_edge_shift_configs
+from ssms.config._modelconfig.validation import (
+    get_invalid_ndt_edge_shift_configs,
+    get_ndt_edge_shift_errors,
+)
 
 N_SAMPLES = 3000
 RANDOM_STATE = 7
@@ -118,19 +121,20 @@ class TestDeclaredEdge:
         assert _valid_rts(model, theta).min() < theta["t"]
 
     @pytest.mark.parametrize("model", DECLARING_MODELS)
-    def test_corner_rts_fall_below_half_the_declared_shift(self, model):
+    def test_corner_rts_reach_the_declared_edge(self, model):
         """The declared scale is tight, not merely a safe lower bound.
 
-        At the a-lower corner the fastest RTs land within a few hundredths of
-        t - st, so they fall below t - scale * param / 2 only if the scale is
-        right: a scale twice too large passes the lower-bound check but puts
-        this bar at t - st, which the simulator never crosses.
+        At the a-lower corner the fastest RTs land within 0.05-0.09 * st of the
+        true edge t - st, so they come within 0.2 * param of the declared edge
+        only if the scale is at most ~20% too large (too small fails the
+        lower-bound check).
         """
         cfg = model_config[model]
         shift = cfg["ndt_edge_shift"]
         theta = _theta_in_box(cfg, **A_LOWER_CORNER)
-        half_shift = 0.5 * shift["scale"] * theta[shift["param"]]
-        assert _valid_rts(model, theta).min() < theta["t"] - half_shift
+        width = theta[shift["param"]]
+        edge = theta["t"] - shift["scale"] * width
+        assert _valid_rts(model, theta).min() - edge < 0.2 * width
 
 
 class TestUndeclaredSupportStartsAtT:
@@ -143,6 +147,52 @@ class TestUndeclaredSupportStartsAtT:
         assert "ndt_edge_shift" not in cfg
         theta = _theta_in_box(cfg)
         assert _valid_rts(model, theta).min() >= theta["t"] - TOL
+
+
+def _goes_below_t(model):
+    """Probe ``model`` at the a-lower corner; True if any RT falls below t.
+
+    The corner (t and a at their lower bounds, st at its upper bound) gives
+    fast decisions and the widest uniform shift, so a t + U(-st, st) model
+    shows RTs below t here even when its mid-box RTs never do.
+    """
+    cfg = model_config[model]
+    theta = _theta_in_box(cfg, **A_LOWER_CORNER)
+    return bool(_valid_rts(model, theta).min() < theta["t"] - TOL)
+
+
+UNDECLARED_T_MODELS = sorted(
+    name
+    for name, cfg in get_model_config().items()
+    if "t" in cfg["params"] and "ndt_edge_shift" not in cfg
+)
+
+
+class TestRegistryWideSupportEdge:
+    """Every registered model with t either starts at t or declares its edge."""
+
+    @pytest.mark.parametrize("model", UNDECLARED_T_MODELS)
+    def test_undeclared_model_rts_start_at_t(self, model):
+        """No undeclared model goes below t, except kernels with no lower edge."""
+        if model_config[model]["name"] in KDE_NO_DISPLACE_T:
+            pytest.skip("kernel has no lower edge; exempt via KDE_NO_DISPLACE_T")
+        assert not _goes_below_t(model)
+
+    @pytest.mark.parametrize("model", DECLARING_MODELS)
+    def test_probe_flags_declaring_models(self, model):
+        """The probe is not vacuous: run as if undeclared, every declarer fails it."""
+        assert _goes_below_t(model)
+
+    def test_st_implies_declaration_or_exemption(self):
+        """A config with st declares its edge or is listed in KDE_NO_DISPLACE_T."""
+        offenders = [
+            name
+            for name, cfg in get_model_config().items()
+            if "st" in cfg["params"]
+            and "ndt_edge_shift" not in cfg
+            and cfg["name"] not in KDE_NO_DISPLACE_T
+        ]
+        assert offenders == []
 
 
 class TestKdeConsistency:
@@ -248,6 +298,16 @@ class TestBuilderPlumbing:
                 ["v", "a", "z", "t", "st"],
                 id="string-scale",
             ),
+            pytest.param(
+                {"param": "st", "scale": 0.0},
+                ["v", "a", "z", "t", "st"],
+                id="zero-scale",
+            ),
+            pytest.param(
+                {"param": "t", "scale": 1.0},
+                ["v", "a", "z", "t", "st"],
+                id="param-is-t",
+            ),
         ],
     )
     def test_validate_config_rejects_malformed_declaration(
@@ -270,29 +330,55 @@ class TestBuilderPlumbing:
         assert is_valid is False
         assert any("ndt_edge_shift" in err for err in errors)
 
+    @pytest.mark.parametrize(
+        "ndt_edge_shift, params, expected",
+        [
+            pytest.param(
+                {"param": "st", "scale": 1.0},
+                ("v", "a", "z", "t", "st"),
+                "ndt_edge_shift requires params to be a list, got tuple",
+                id="params-not-a-list",
+            ),
+            pytest.param(
+                {"param": "t", "scale": 1.0},
+                ["v", "a", "z", "t", "st"],
+                "ndt_edge_shift param must not be 't' itself",
+                id="param-is-t",
+            ),
+        ],
+    )
+    def test_single_specific_error(self, ndt_edge_shift, params, expected):
+        """These shapes yield one precise message, not misleading membership errors."""
+        config = {"params": params, "ndt_edge_shift": ndt_edge_shift}
+
+        assert get_ndt_edge_shift_errors(config) == [expected]
+
 
 class TestImportTimeValidator:
-    """get_invalid_ndt_edge_shift_configs names the offending configs."""
+    """get_invalid_ndt_edge_shift_configs maps offending configs to their errors."""
 
-    def test_reports_offending_config_name(self):
-        """A synthetic malformed config is named; a well-formed one is not."""
+    def test_reports_offending_config_with_reasons(self):
+        """A synthetic malformed config is listed with why; a well-formed one is not."""
         good = ModelConfigBuilder.from_model("ddm_st")
         bad = ModelConfigBuilder.from_model(
             "ddm_st", ndt_edge_shift={"param": "st", "scale": -1.0}
         )
 
-        assert get_invalid_ndt_edge_shift_configs({"good": good, "bad": bad}) == ["bad"]
+        assert get_invalid_ndt_edge_shift_configs({"good": good, "bad": bad}) == {
+            "bad": ["ndt_edge_shift scale must be a finite positive number, got -1.0"]
+        }
 
     def test_registry_is_clean(self):
         """Every shipped config passes the import-time check."""
-        assert get_invalid_ndt_edge_shift_configs(get_model_config()) == []
+        assert get_invalid_ndt_edge_shift_configs(get_model_config()) == {}
 
     def test_validate_configs_raises_on_malformed_registry(self, monkeypatch):
         """_validate_configs runs the check on the registry it loads.
 
         It reads get_model_config from its module at call time, so patching
         the module attribute swaps in a registry whose parameter names pass
-        the first check and whose only problem is the declaration.
+        the first check and whose only problem is the declaration. The error
+        names the config and carries its reason.
         """
         bad = ModelConfigBuilder.from_model(
             "ddm_st", ndt_edge_shift={"param": "st", "scale": -1.0}
@@ -301,5 +387,7 @@ class TestImportTimeValidator:
             "ssms.config._modelconfig.get_model_config", lambda: {"bad": bad}
         )
 
-        with pytest.raises(ValueError, match="ndt_edge_shift.*\\['bad'\\]"):
+        with pytest.raises(
+            ValueError, match=r"ndt_edge_shift.*'bad': \[.*finite positive number"
+        ):
             _validate_configs()
