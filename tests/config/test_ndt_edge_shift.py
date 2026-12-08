@@ -355,27 +355,30 @@ class TestBuilderPlumbing:
 
 
 class TestImportTimeValidator:
-    """get_invalid_ndt_edge_shift_configs names the offending configs."""
+    """get_invalid_ndt_edge_shift_configs maps offending configs to their errors."""
 
-    def test_reports_offending_config_name(self):
-        """A synthetic malformed config is named; a well-formed one is not."""
+    def test_reports_offending_config_with_reasons(self):
+        """A synthetic malformed config is listed with why; a well-formed one is not."""
         good = ModelConfigBuilder.from_model("ddm_st")
         bad = ModelConfigBuilder.from_model(
             "ddm_st", ndt_edge_shift={"param": "st", "scale": -1.0}
         )
 
-        assert get_invalid_ndt_edge_shift_configs({"good": good, "bad": bad}) == ["bad"]
+        assert get_invalid_ndt_edge_shift_configs({"good": good, "bad": bad}) == {
+            "bad": ["ndt_edge_shift scale must be a finite positive number, got -1.0"]
+        }
 
     def test_registry_is_clean(self):
         """Every shipped config passes the import-time check."""
-        assert get_invalid_ndt_edge_shift_configs(get_model_config()) == []
+        assert get_invalid_ndt_edge_shift_configs(get_model_config()) == {}
 
     def test_validate_configs_raises_on_malformed_registry(self, monkeypatch):
         """_validate_configs runs the check on the registry it loads.
 
         It reads get_model_config from its module at call time, so patching
         the module attribute swaps in a registry whose parameter names pass
-        the first check and whose only problem is the declaration.
+        the first check and whose only problem is the declaration. The error
+        names the config and carries its reason.
         """
         bad = ModelConfigBuilder.from_model(
             "ddm_st", ndt_edge_shift={"param": "st", "scale": -1.0}
@@ -384,5 +387,7 @@ class TestImportTimeValidator:
             "ssms.config._modelconfig.get_model_config", lambda: {"bad": bad}
         )
 
-        with pytest.raises(ValueError, match="ndt_edge_shift.*\\['bad'\\]"):
+        with pytest.raises(
+            ValueError, match=r"ndt_edge_shift.*'bad': \[.*finite positive number"
+        ):
             _validate_configs()

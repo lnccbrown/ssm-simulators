@@ -110,8 +110,15 @@ def get_ndt_edge_shift_errors(config: dict) -> list[str]:
     return errors
 
 
-def get_invalid_ndt_edge_shift_configs(configs: dict[str, dict]) -> list[str]:
-    return [name for name, cfg in configs.items() if get_ndt_edge_shift_errors(cfg)]
+def get_invalid_ndt_edge_shift_configs(
+    configs: dict[str, dict],
+) -> dict[str, list[str]]:
+    """Map each config with a malformed ``ndt_edge_shift`` to its problems."""
+    return {
+        name: errors
+        for name, cfg in configs.items()
+        if (errors := get_ndt_edge_shift_errors(cfg))
+    }
 
 
 __all__ = [
