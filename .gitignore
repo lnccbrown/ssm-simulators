@@ -161,3 +161,11 @@ explorations/
 
 # Generated notebook results
 /notebooks/volterra_accuracy/results/
+
+# Generated per-checkout by HSSMSpine's cross-editor sync
+# (scripts/sync_agent_config.py materializes these from .claude/).
+.cursor/
+.agents/
+
+# uv lockfile: not tracked for a library; uv sync resolves from pyproject.toml
+uv.lock
