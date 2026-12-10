@@ -16,15 +16,15 @@ from scipy.stats import invgauss, levy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notebooks"))
 
-from volterra_accuracy.paper_method_prototypes import (  # noqa: E402
+from volterra_accuracy.paper_method_prototypes import (
     AnalyticFirstVolterraAccumulator,
     CenteredAccumulator,
     VolterraAccumulator,
     first_passage_times,
     sample_runner,
 )
-from volterra_accuracy.race import RaceAccumulator  # noqa: E402
-from volterra_accuracy.race_single_stage import big_F  # noqa: E402
+from volterra_accuracy.race import RaceAccumulator
+from volterra_accuracy.race_single_stage import big_F
 
 
 def hit_cdf(t, v, sigma, d):
@@ -187,20 +187,20 @@ def test_sample_runner_is_unchanged_by_artificial_stage_cuts(v):
 # the node. Only then is the Volterra history integral nonzero; the notebook's
 # exact cases all keep (mu - slope)/sigma**2 constant and never exercise it (#387).
 TWO_STAGE_CASES = {
-    "drift": dict(
-        breaks=[0, 0.4, 1.2],
-        mu=[0.5, 2.0],
-        sigma=[1.0, 1.0],
-        boundary_slopes=[0.0, 0.0],
-        boundary0=1.0,
-    ),
-    "drift, noise and slope": dict(
-        breaks=[0, 0.4, 1.2],
-        mu=[0.5, 1.4],
-        sigma=[1.0, 0.7],
-        boundary_slopes=[0.0, -0.3],
-        boundary0=1.0,
-    ),
+    "drift": {
+        "breaks": [0, 0.4, 1.2],
+        "mu": [0.5, 2.0],
+        "sigma": [1.0, 1.0],
+        "boundary_slopes": [0.0, 0.0],
+        "boundary0": 1.0,
+    },
+    "drift, noise and slope": {
+        "breaks": [0, 0.4, 1.2],
+        "mu": [0.5, 1.4],
+        "sigma": [1.0, 0.7],
+        "boundary_slopes": [0.0, -0.3],
+        "boundary0": 1.0,
+    },
 }
 STAGE_TWO_TIMES = np.array([0.4001, 0.41, 0.6, 1.0, 1.2])
 VOLTERRA_BACKENDS = [VolterraAccumulator, AnalyticFirstVolterraAccumulator]
